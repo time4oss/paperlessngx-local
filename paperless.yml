@@ -5,6 +5,7 @@
 services:
   app:
     image: "ghcr.io/paperless-ngx/paperless-ngx:${PAPERLESS_VERSION:?set in docker-compose.env}"
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -36,12 +37,13 @@ services:
       PAPERLESS_TIKA_GOTENBERG_ENDPOINT: "http://gotenberg:3000"
       PAPERLESS_TIME_ZONE: "Europe/Berlin"
       PAPERLESS_OCR_LANGUAGE: "deu+eng"
-      # Owner of files in the consume and export directories; adjust if `id -u` / `id -g` is not 1000
-      USERMAP_UID: "1000"
-      USERMAP_GID: "1000"
+      # User and group that Paperless runs as and that own its files in BASE_DIR
+      USERMAP_UID: "${USERMAP_UID:?set in docker-compose.env}"
+      USERMAP_GID: "${USERMAP_GID:?set in docker-compose.env}"
 
   broker:
     image: "docker.io/library/redis:${REDIS_VERSION:?set in docker-compose.env}"
+    restart: unless-stopped
     volumes:
       - redis_data:/data
     healthcheck:
@@ -52,6 +54,7 @@ services:
 
   db:
     image: "docker.io/library/postgres:${POSTGRES_VERSION:?set in docker-compose.env}"
+    restart: unless-stopped
     ports:
       - "127.0.0.1:29834:5432"
     volumes:
@@ -69,6 +72,7 @@ services:
 
   gotenberg:
     image: "docker.io/gotenberg/gotenberg:${GOTENBERG_VERSION:?set in docker-compose.env}"
+    restart: unless-stopped
     # The gotenberg chromium route is used to convert .eml files. We do not
     # want to allow external content like tracking pixels or even javascript.
     command:
@@ -78,6 +82,7 @@ services:
 
   tika:
     image: "docker.io/apache/tika:${TIKA_VERSION:?set in docker-compose.env}"
+    restart: unless-stopped
 
 volumes:
   redis_data:

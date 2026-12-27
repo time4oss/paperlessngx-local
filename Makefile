@@ -13,6 +13,15 @@ COMPOSE := docker compose
 s ?=
 args ?=
 
+# Run Paperless as the current user, also when make is called with sudo.
+# Overrides docker-compose.env; as plain root the values from that file apply.
+HOST_UID := $(or $(SUDO_UID),$(shell id -u))
+HOST_GID := $(or $(SUDO_GID),$(shell id -g))
+ifneq ($(HOST_UID),0)
+export USERMAP_UID ?= $(HOST_UID)
+export USERMAP_GID ?= $(HOST_GID)
+endif
+
 .PHONY: help bootstrap up up-d down stop start restart ps logs pull config shell psql
 
 help: ## Show this help
@@ -46,7 +55,14 @@ bootstrap: ## Install Docker Engine and the compose plugin (Ubuntu, uses sudo)
 	  echo "deb [arch=$$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $${UBUNTU_CODENAME:-$$VERSION_CODENAME} stable" | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
 	  sudo apt-get update
 	  sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+	fi
+	# Docker has to start at boot, otherwise the restart policies have no effect
+	if systemctl is-enabled --quiet docker 2>/dev/null; then
+	  echo "Docker already starts at boot."
+	elif systemctl cat docker.service >/dev/null 2>&1; then
 	  sudo systemctl enable --now docker
+	else
+	  echo "Warning: no docker.service found, make sure that Docker starts at boot." >&2
 	fi
 	user="$${SUDO_USER:-$$(id -un)}"
 	if [ "$$user" != "root" ] && ! id -nG "$$user" | grep -qw docker; then
@@ -56,10 +72,10 @@ bootstrap: ## Install Docker Engine and the compose plugin (Ubuntu, uses sudo)
 	$(COMPOSE) config --quiet
 	echo "Requirements installed, compose files are valid."
 
-up: ## Start the stack in the foreground (Ctrl+C stops it)
+up: ## Start in the foreground (Ctrl+C stops it, no restart after reboot)
 	$(COMPOSE) up $(args) $(s)
 
-up-d: ## Start the stack in the background
+up-d: ## Start in the background (restarts after a reboot)
 	$(COMPOSE) up -d $(args) $(s)
 
 down: ## Stop and remove the containers (data is kept)
