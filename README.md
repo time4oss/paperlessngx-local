@@ -50,13 +50,15 @@ This is required once if `make bootstrap` reported that it added you to the `doc
 ### 5. Check the settings (optional)
 
 ```bash
-nano .env
+vi .env
 ```
+(or use another text editor, kate, gnome-text-editor or whatever)
 
 Change these before the first start if the defaults don't suit you:
 
 - `BASE_DIR`: where documents and the database are stored
-- `PAPERLESS_ADMIN_USER` and `PAPERLESS_ADMIN_PASSWORD`: the login that is created on the first start
+- `PAPERLESS_ADMIN_USER`: default is the local user of the login session - normally no need to change
+- `PAPERLESS_ADMIN_PASSWORD`: the password is generated and should work just fine
 
 ### 6. Start the stack
 
@@ -141,6 +143,8 @@ make bootstrap PAPERLESS_OCR_LANGUAGE=deu+eng
 
 ### Back up
 
+#### Back up all documents
+
 Export all documents including their metadata to the `export` directory in `BASE_DIR`:
 
 ```bash
@@ -148,6 +152,10 @@ docker compose exec app document_exporter ../export
 ```
 
 Then copy the `export` directory and `.env` to another disk or computer. An export has to be imported with the same Paperless version that created it, so keep `.env`, which contains the version. For restoring, see the [document importer](https://docs.paperless-ngx.com/management-commands/#importer).
+
+#### Back up the entire installation
+
+Just stop the stack with `make stop` and copy the entire application directory (the directory where the `docker-compose.yml` is located).
 
 ### Update
 
