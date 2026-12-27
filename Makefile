@@ -22,7 +22,29 @@ HOST_UID := $(or $(SUDO_UID),$(shell id -u))
 HOST_GID := $(or $(SUDO_GID),$(shell id -g))
 
 .NOTPARALLEL:
-.PHONY: help bootstrap install-docker env up up-d down stop start restart ps logs pull config shell psql
+.PHONY: help bootstrap install-docker env up up-d down stop start restart ps logs pull config shell psql passwd
+
+# Shell functions to check a value and to write it to .env
+define ENV_FUNCTIONS
+check_value() {
+  if [[ "$$2" == *"'"* || "$$2" == *\\ ]]; then
+    echo "$$1 must not contain single quotes or end with a backslash." >&2
+    exit 1
+  fi
+}
+write_env() {
+  local key="$$1" value="$$2" comment="$${3:-}" line new
+  line="$$key=$$value"
+  [[ "$$value" =~ ^[A-Za-z0-9._/+:@-]+$$ ]] || line="$$key='$$value'"
+  if grep -q "^$$key=" .env; then
+    new="$$(KEY="$$key" LINE="$$line" awk 'index($$0, ENVIRON["KEY"] "=") == 1 {print ENVIRON["LINE"]; next} {print}' .env)"
+    printf '%s\n' "$$new" > .env
+  else
+    printf '\n# %s\n%s\n' "$$comment" "$$line" >> .env
+  fi
+  echo ".env: $$key set."
+}
+endef
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -76,28 +98,18 @@ install-docker:
 	fi
 
 env: ## Create .env or add missing settings to it
-	@random() { head -c 4096 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c "1-$$1"; }
+	@$(ENV_FUNCTIONS)
+	random() { head -c 4096 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c "1-$$1"; }
 	# setting KEY DEFAULT COMMENT: a value passed to make wins over the default.
 	# Existing values are only replaced by bootstrap, and only by a value passed to make.
 	setting() {
-	  local key="$$1" given="$${!1:-}" value line
+	  local key="$$1" given="$${!1:-}" value
 	  if grep -qE "^$$key=['\"]?[^'\"[:space:]]" .env && { [ -z "$(REPLACE)" ] || [ -z "$$given" ]; }; then
 	    return
 	  fi
 	  value="$${given:-$$2}"
-	  if [[ "$$value" == *"'"* ]]; then
-	    echo "$$key must not contain single quotes." >&2
-	    exit 1
-	  fi
-	  line="$$key=$$value"
-	  [[ "$$value" =~ ^[A-Za-z0-9._/+:@-]+$$ ]] || line="$$key='$$value'"
-	  if grep -q "^$$key=" .env; then
-	    new="$$(KEY="$$key" LINE="$$line" awk 'index($$0, ENVIRON["KEY"] "=") == 1 {print ENVIRON["LINE"]; next} {print}' .env)"
-	    printf '%s\n' "$$new" > .env
-	  else
-	    printf '\n# %s\n%s\n' "$$3" "$$line" >> .env
-	  fi
-	  echo ".env: $$key set."
+	  check_value "$$key" "$$value"
+	  write_env "$$key" "$$value" "$$3"
 	}
 	[ -e .env ] || (umask 077; echo "# Local settings, created by the Makefile, not tracked in git" > .env)
 	chmod 600 .env
@@ -109,7 +121,7 @@ env: ## Create .env or add missing settings to it
 	setting PAPERLESS_OCR_LANGUAGE deu+eng+fra "OCR languages joined with +; included in the image: deu, eng, fra, ita, spa"
 	setting PAPERLESS_SECRET_KEY "$$(random 64)" "Signs sessions and tokens"
 	setting PAPERLESS_ADMIN_USER "$(HOST_USER)" "Login, only used when Paperless starts with an empty database"
-	setting PAPERLESS_ADMIN_PASSWORD "$$(random 8)" "Password for the login, see above"
+	setting PAPERLESS_ADMIN_PASSWORD "$$(random 8)" "Password for the login; change it with: make passwd"
 	setting PAPERLESS_VERSION 3.4 "Image version of Paperless-ngx"
 	setting REDIS_VERSION 8 "Image version of Redis"
 	setting POSTGRES_VERSION 18 "Image version of Postgres; a new major version needs a dump and restore"
@@ -154,3 +166,31 @@ shell: env ## Open a shell in a container (default: app)
 
 psql: env ## Open psql on the Paperless database
 	$(COMPOSE) exec $(args) db psql -U paperless paperless
+
+passwd: env ## Change the password of the Paperless user in .env
+	@$(ENV_FUNCTIONS)
+	user="$$(sed -nE "s/^PAPERLESS_ADMIN_USER=['\"]?([^'\"]*)['\"]?[[:space:]]*$$/\1/p" .env)"
+	if [ ! -w .env ]; then
+	  echo ".env is not writable, nothing changed." >&2
+	  exit 1
+	fi
+	if [ -z "$$($(COMPOSE) ps -q --status running app)" ]; then
+	  echo "Paperless is not running, start it first: make up-d" >&2
+	  exit 1
+	fi
+	read -rsp "New password for $$user: " password; echo
+	read -rsp "Repeat: " repeat; echo
+	if [ -z "$$password" ] || [ "$$password" != "$$repeat" ]; then
+	  echo "The passwords are empty or do not match, nothing changed." >&2
+	  exit 1
+	fi
+	check_value "The password" "$$password"
+	# changepassword asks twice and allows three attempts; answer all of them so that
+	# it ends with its own error message if Django rejects the password
+	answers="$$(for i in 1 2 3 4 5 6; do printf '%s\n' "$$password"; done)"
+	if ! $(COMPOSE) exec -T -u paperless app python3 -W ignore manage.py changepassword "$$user" 2>&1 <<< "$$answers" \
+	  | awk '{gsub(/Password( \(again\))?: /, "")} NF && !/may be echoed/ && !seen[$$0]++'; then
+	  echo "Password not changed, .env is unchanged. The user must match PAPERLESS_ADMIN_USER in .env." >&2
+	  exit 1
+	fi
+	write_env PAPERLESS_ADMIN_PASSWORD "$$password"
