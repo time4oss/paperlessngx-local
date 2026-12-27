@@ -27,7 +27,7 @@ endif
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-bootstrap: ## Install Docker Engine and the compose plugin (Ubuntu, uses sudo)
+bootstrap: ## Install Docker with compose plugin (Ubuntu, uses sudo) and create .env
 	@. /etc/os-release
 	if [ "$$ID" != "ubuntu" ]; then
 	  echo "bootstrap supports Ubuntu only (found: $$ID)" >&2
@@ -69,8 +69,33 @@ bootstrap: ## Install Docker Engine and the compose plugin (Ubuntu, uses sudo)
 	  sudo usermod -aG docker "$$user"
 	  echo "Added $$user to the docker group. Log out and back in before running 'make up'."
 	fi
+	# Secret key and login: a value passed to make wins, then an existing one, then the default
+	random() { head -c 4096 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c "1-$$1"; }
+	set_secret() {
+	  local key="$$1" given="$${!1:-}" default="$$2"
+	  if [ -z "$$given" ] && grep -qsE "^$$key=['\"]?[^'\"[:space:]]" .env docker-compose.env; then
+	    echo "$$key: already set, unchanged."
+	    return
+	  fi
+	  local value="$${given:-$$default}"
+	  if [[ "$$value" == *"'"* ]]; then
+	    echo "$$key must not contain single quotes." >&2
+	    exit 1
+	  fi
+	  sed -i "/^$$key=/d" .env
+	  printf "%s='%s'\n" "$$key" "$$value" >> .env
+	  echo "$$key: written to .env."
+	}
+	[ -e .env ] || (umask 077; echo "# Written by 'make bootstrap', not tracked in git" > .env)
+	chmod 600 .env
+	set_secret PAPERLESS_SECRET_KEY "$$(random 64)"
+	set_secret PAPERLESS_ADMIN_USER "$$user"
+	set_secret PAPERLESS_ADMIN_PASSWORD "$$(random 8)"
+	if [ -n "$${SUDO_UID:-}" ]; then
+	  chown "$$SUDO_UID:$$SUDO_GID" .env
+	fi
 	$(COMPOSE) config --quiet
-	echo "Requirements installed, compose files are valid."
+	echo "Requirements installed, compose files are valid. The Paperless login is in .env."
 
 up: ## Start in the foreground (Ctrl+C stops it, no restart after reboot)
 	$(COMPOSE) up $(args) $(s)

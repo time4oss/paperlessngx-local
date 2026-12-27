@@ -1,6 +1,6 @@
 # Paperless-ngx, standalone local stack: service definitions.
 # Included by docker-compose.yml, which loads the variables from docker-compose.env.
-# All credentials below are for local use only.
+# The secret key and the Paperless login come from .env, which is not in git.
 
 services:
   app:
@@ -23,9 +23,10 @@ services:
       tika:
         condition: service_started
     environment:
-      PAPERLESS_SECRET_KEY: "local-dev-only-not-a-real-secret-key-do-not-use-in-production"
-      PAPERLESS_ADMIN_USER: "admin"
-      PAPERLESS_ADMIN_PASSWORD: "admin"
+      # Written to .env by `make bootstrap`
+      PAPERLESS_SECRET_KEY: "${PAPERLESS_SECRET_KEY:?run make bootstrap}"
+      PAPERLESS_ADMIN_USER: "${PAPERLESS_ADMIN_USER:?run make bootstrap}"
+      PAPERLESS_ADMIN_PASSWORD: "${PAPERLESS_ADMIN_PASSWORD:?run make bootstrap}"
       PAPERLESS_REDIS: "redis://broker:6379"
       PAPERLESS_DBENGINE: "postgresql"
       PAPERLESS_DBHOST: "db"

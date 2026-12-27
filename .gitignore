@@ -1,2 +1,4 @@
+# Secret key and Paperless login, written by `make bootstrap`
+/.env
 # Default BASE_DIR from docker-compose.env: local documents and database
 /data/

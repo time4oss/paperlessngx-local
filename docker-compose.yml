@@ -1,7 +1,8 @@
 # Paperless-ngx, standalone local stack
 #
+# Setup:  make bootstrap          (once, writes the login to .env)
 # Start:  docker compose up
-# Open:   http://localhost:8000   (login: admin / admin)
+# Open:   http://localhost:8000   (login: see .env)
 #
 # Versions and BASE_DIR are set in docker-compose.env, services in paperless.yml.
 name: paperless-local
