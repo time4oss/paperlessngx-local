@@ -1,0 +1,83 @@
+# Paperless-ngx, standalone local stack: service definitions.
+# Included by docker-compose.yml, which loads the variables from docker-compose.env.
+# All credentials below are for local use only.
+
+services:
+  app:
+    image: "ghcr.io/paperless-ngx/paperless-ngx:${PAPERLESS_VERSION:?set in docker-compose.env}"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - "${BASE_DIR:?set in docker-compose.env}/app_data:/usr/src/paperless/data"
+      - "${BASE_DIR:?set in docker-compose.env}/app_media:/usr/src/paperless/media"
+      - "${BASE_DIR:?set in docker-compose.env}/consume:/usr/src/paperless/consume"
+      - "${BASE_DIR:?set in docker-compose.env}/export:/usr/src/paperless/export"
+    depends_on:
+      db:
+        condition: service_healthy
+      broker:
+        condition: service_healthy
+      gotenberg:
+        condition: service_started
+      tika:
+        condition: service_started
+    environment:
+      PAPERLESS_SECRET_KEY: "local-dev-only-not-a-real-secret-key-do-not-use-in-production"
+      PAPERLESS_ADMIN_USER: "admin"
+      PAPERLESS_ADMIN_PASSWORD: "admin"
+      PAPERLESS_REDIS: "redis://broker:6379"
+      PAPERLESS_DBENGINE: "postgresql"
+      PAPERLESS_DBHOST: "db"
+      PAPERLESS_DBNAME: "paperless"
+      PAPERLESS_DBUSER: "paperless"
+      PAPERLESS_DBPASS: "paperless"
+      PAPERLESS_TIKA_ENABLED: "1"
+      PAPERLESS_TIKA_ENDPOINT: "http://tika:9998"
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: "http://gotenberg:3000"
+      PAPERLESS_TIME_ZONE: "Europe/Berlin"
+      PAPERLESS_OCR_LANGUAGE: "deu+eng"
+      # Owner of files in the consume and export directories; adjust if `id -u` / `id -g` is not 1000
+      USERMAP_UID: "1000"
+      USERMAP_GID: "1000"
+
+  broker:
+    image: "docker.io/library/redis:${REDIS_VERSION:?set in docker-compose.env}"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  db:
+    image: "docker.io/library/postgres:${POSTGRES_VERSION:?set in docker-compose.env}"
+    ports:
+      - "127.0.0.1:29834:5432"
+    volumes:
+      - "${BASE_DIR:?set in docker-compose.env}/pg_data:/var/lib/postgresql"
+    environment:
+      POSTGRES_DB: "paperless"
+      POSTGRES_USER: "paperless"
+      POSTGRES_PASSWORD: "paperless"
+    healthcheck:
+      # Via TCP, so the temporary server used during first-time init does not count as ready
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "paperless", "-d", "paperless"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  gotenberg:
+    image: "docker.io/gotenberg/gotenberg:${GOTENBERG_VERSION:?set in docker-compose.env}"
+    # The gotenberg chromium route is used to convert .eml files. We do not
+    # want to allow external content like tracking pixels or even javascript.
+    command:
+      - "gotenberg"
+      - "--chromium-disable-javascript=true"
+      - "--chromium-allow-list=^file:///tmp/.*"
+
+  tika:
+    image: "docker.io/apache/tika:${TIKA_VERSION:?set in docker-compose.env}"
+
+volumes:
+  redis_data:

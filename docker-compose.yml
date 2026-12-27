@@ -1,0 +1,11 @@
+# Paperless-ngx, standalone local stack
+#
+# Start:  docker compose up
+# Open:   http://localhost:8000   (login: admin / admin)
+#
+# Versions and BASE_DIR are set in docker-compose.env, services in paperless.yml.
+name: paperless-local
+
+include:
+  - path: ./paperless.yml
+    env_file: ./docker-compose.env

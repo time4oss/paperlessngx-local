@@ -1,0 +1,2 @@
+# Default BASE_DIR from docker-compose.env: local documents and database
+/data/
