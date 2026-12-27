@@ -1,12 +1,93 @@
 # Paperless-ngx, standalone local stack
 #
-# Setup:  make bootstrap          (once, writes the login to .env)
+# Setup:  make bootstrap          (once: installs Docker and creates .env)
 # Start:  docker compose up
 # Open:   http://localhost:8000   (login: see .env)
 #
-# Versions and BASE_DIR are set in docker-compose.env, services in paperless.yml.
+# All settings and the login are in .env, which is not tracked in git.
 name: paperless-local
 
-include:
-  - path: ./paperless.yml
-    env_file: ./docker-compose.env
+services:
+  app:
+    image: "ghcr.io/paperless-ngx/paperless-ngx:${PAPERLESS_VERSION:?run make env}"
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - "${BASE_DIR:?run make env}/app_data:/usr/src/paperless/data"
+      - "${BASE_DIR:?run make env}/app_media:/usr/src/paperless/media"
+      - "${BASE_DIR:?run make env}/consume:/usr/src/paperless/consume"
+      - "${BASE_DIR:?run make env}/export:/usr/src/paperless/export"
+    depends_on:
+      db:
+        condition: service_healthy
+      broker:
+        condition: service_healthy
+      gotenberg:
+        condition: service_started
+      tika:
+        condition: service_started
+    environment:
+      PAPERLESS_SECRET_KEY: "${PAPERLESS_SECRET_KEY:?run make env}"
+      PAPERLESS_ADMIN_USER: "${PAPERLESS_ADMIN_USER:?run make env}"
+      PAPERLESS_ADMIN_PASSWORD: "${PAPERLESS_ADMIN_PASSWORD:?run make env}"
+      PAPERLESS_REDIS: "redis://broker:6379"
+      PAPERLESS_DBENGINE: "postgresql"
+      PAPERLESS_DBHOST: "db"
+      PAPERLESS_DBNAME: "paperless"
+      PAPERLESS_DBUSER: "paperless"
+      PAPERLESS_DBPASS: "paperless"
+      PAPERLESS_TIKA_ENABLED: "1"
+      PAPERLESS_TIKA_ENDPOINT: "http://tika:9998"
+      PAPERLESS_TIKA_GOTENBERG_ENDPOINT: "http://gotenberg:3000"
+      PAPERLESS_TIME_ZONE: "Europe/Berlin"
+      PAPERLESS_OCR_LANGUAGE: "${PAPERLESS_OCR_LANGUAGE:?run make env}"
+      # User and group that Paperless runs as and that own its files in BASE_DIR
+      USERMAP_UID: "${USERMAP_UID:?run make env}"
+      USERMAP_GID: "${USERMAP_GID:?run make env}"
+
+  broker:
+    image: "docker.io/library/redis:${REDIS_VERSION:?run make env}"
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  db:
+    image: "docker.io/library/postgres:${POSTGRES_VERSION:?run make env}"
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:29834:5432"
+    volumes:
+      - "${BASE_DIR:?run make env}/pg_data:/var/lib/postgresql"
+    environment:
+      POSTGRES_DB: "paperless"
+      POSTGRES_USER: "paperless"
+      POSTGRES_PASSWORD: "paperless"
+    healthcheck:
+      # Via TCP, so the temporary server used during first-time init does not count as ready
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "paperless", "-d", "paperless"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  gotenberg:
+    image: "docker.io/gotenberg/gotenberg:${GOTENBERG_VERSION:?run make env}"
+    restart: unless-stopped
+    # The gotenberg chromium route is used to convert .eml files. We do not
+    # want to allow external content like tracking pixels or even javascript.
+    command:
+      - "gotenberg"
+      - "--chromium-disable-javascript=true"
+      - "--chromium-allow-list=^file:///tmp/.*"
+
+  tika:
+    image: "docker.io/apache/tika:${TIKA_VERSION:?run make env}"
+    restart: unless-stopped
+
+volumes:
+  redis_data:

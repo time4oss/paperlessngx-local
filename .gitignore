@@ -1,4 +1,4 @@
-# Secret key and Paperless login, written by `make bootstrap`
+# Settings, secret key and Paperless login, created by the Makefile
 /.env
-# Default BASE_DIR from docker-compose.env: local documents and database
+# Default BASE_DIR: local documents and database
 /data/
